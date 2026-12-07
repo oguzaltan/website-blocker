@@ -1,5 +1,5 @@
 """
-Focus Blocker - block distracting websites with one click (Windows).
+Website Blocker - block distracting websites with one click (Windows).
 
 Double-click this file to open it (Windows will ask for admin rights,
 which are needed to edit the hosts file).
@@ -8,7 +8,7 @@ which are needed to edit the hosts file).
 - Closing the window does NOT change anything: if blocking is on, it stays on
   until you open the app again and switch it off.
 - Click "Edit sites" at the bottom to change the blocked sites. The list is
-  stored in %APPDATA%\\FocusBlocker\\sites.txt.
+  stored in %APPDATA%\\WebsiteBlocker\\sites.txt.
 """
 
 # Starting list, used only the first time the app runs.
@@ -35,10 +35,14 @@ from tkinter import messagebox
 
 IS_WINDOWS = platform.system() == "Windows"
 HOSTS = (r"C:\Windows\System32\drivers\etc\hosts" if IS_WINDOWS else "/etc/hosts")
-START_MARK = "# >>> focus_blocker start >>>"
-END_MARK = "# <<< focus_blocker end <<<"
-DATA_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "FocusBlocker")
+START_MARK = "# >>> website_blocker start >>>"
+END_MARK = "# <<< website_blocker end <<<"
+# Markers written by the older "Focus Blocker" version, still recognised and removed
+OLD_MARKS = [("# >>> focus_blocker start >>>", "# <<< focus_blocker end <<<")]
+APPDATA = os.environ.get("APPDATA", os.path.expanduser("~"))
+DATA_DIR = os.path.join(APPDATA, "WebsiteBlocker")
 SITES_FILE = os.path.join(DATA_DIR, "sites.txt")
+OLD_SITES_FILE = os.path.join(APPDATA, "FocusBlocker", "sites.txt")
 
 # Colours
 BG = "#15171c"
@@ -86,7 +90,11 @@ def tidy(sites) -> list:
 
 def load_sites() -> list:
     if not os.path.exists(SITES_FILE):
-        save_sites(DEFAULT_SITES)
+        if os.path.exists(OLD_SITES_FILE):   # keep the list from the old version
+            with open(OLD_SITES_FILE, encoding="utf-8") as f:
+                save_sites(f.read().splitlines())
+        else:
+            save_sites(DEFAULT_SITES)
     with open(SITES_FILE, encoding="utf-8") as f:
         return tidy(f.read().splitlines())
 
@@ -103,21 +111,24 @@ def read_hosts() -> str:
 
 
 def strip_block(text: str) -> str:
-    if START_MARK not in text:
-        return text
-    before, _, rest = text.partition(START_MARK)
-    _, _, after = rest.partition(END_MARK)
-    return before.rstrip("\n") + "\n" + after.lstrip("\n")
+    for start, end in [(START_MARK, END_MARK)] + OLD_MARKS:
+        while start in text:
+            before, _, rest = text.partition(start)
+            _, _, after = rest.partition(end)
+            text = before.rstrip("\n") + "\n" + after.lstrip("\n")
+    return text
 
 
 def blocked_since():
     """Return when blocking started, or None if not blocking."""
+    starts = [START_MARK] + [s for s, _ in OLD_MARKS]
     for line in read_hosts().splitlines():
-        if line.startswith(START_MARK):
-            try:
-                return datetime.fromisoformat(line[len(START_MARK):].strip())
-            except ValueError:
-                return datetime.now()
+        for start in starts:
+            if line.startswith(start):
+                try:
+                    return datetime.fromisoformat(line[len(start):].strip())
+                except ValueError:
+                    return datetime.now()
     return None
 
 
@@ -191,12 +202,12 @@ class Toggle(tk.Canvas):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Focus Blocker")
+        self.title("Website Blocker")
         self.configure(bg=BG)
         self.geometry("320x360")
         self.resizable(False, False)
 
-        tk.Label(self, text="Focus", font=(FONT, 22, "bold"), fg=TEXT, bg=BG
+        tk.Label(self, text="Website Blocker", font=(FONT, 20, "bold"), fg=TEXT, bg=BG
                  ).pack(pady=(30, 0))
         tk.Label(self, text="Block distractions with one click", font=(FONT, 10),
                  fg=MUTED, bg=BG).pack()
@@ -221,7 +232,7 @@ class App(tk.Tk):
         try:
             self.since = blocked_since()
         except OSError as e:
-            messagebox.showerror("Focus Blocker", f"Can't read the hosts file:\n{e}")
+            messagebox.showerror("Website Blocker", f"Can't read the hosts file:\n{e}")
             self.since = None
         self.toggle.set(self.since is not None, animate=False)
         self.refresh()
@@ -229,9 +240,9 @@ class App(tk.Tk):
 
     def refresh(self):
         if self.since:
-            self.status.config(text="Focus mode ON", fg=ON)
+            self.status.config(text="Blocking ON", fg=ON)
         else:
-            self.status.config(text="Focus mode OFF", fg=MUTED)
+            self.status.config(text="Blocking OFF", fg=MUTED)
             self.timer.config(text="Sites are reachable")
 
     def tick(self):
@@ -246,11 +257,11 @@ class App(tk.Tk):
             write_block(sites, since)
             return True
         except PermissionError:
-            messagebox.showerror("Focus Blocker",
+            messagebox.showerror("Website Blocker",
                                  "No permission to change the hosts file.\n"
-                                 "Please run Focus Blocker as administrator.")
+                                 "Please run Website Blocker as administrator.")
         except OSError as e:
-            messagebox.showerror("Focus Blocker", f"Couldn't change the hosts file:\n{e}")
+            messagebox.showerror("Website Blocker", f"Couldn't change the hosts file:\n{e}")
         return False
 
     def edit_sites(self):
@@ -290,7 +301,7 @@ class App(tk.Tk):
         turn_on = self.since is None
         sites = load_sites() if turn_on else []
         if turn_on and not sites:
-            messagebox.showinfo("Focus Blocker", "Add at least one site first (Edit sites).")
+            messagebox.showinfo("Website Blocker", "Add at least one site first (Edit sites).")
             return
         since = datetime.now() if turn_on else None
         if not self.apply(sites, since):

@@ -1,4 +1,4 @@
-# Focus Blocker
+# Website Blocker
 
 A tiny Windows app that blocks distracting websites with one click.
 
@@ -16,13 +16,13 @@ work again.
 
 ## Usage
 
-**Run directly:** double-click `Focus Blocker.pyw` (needs [Python](https://www.python.org/) on Windows).
+**Run directly:** double-click `Website Blocker.pyw` (needs [Python](https://www.python.org/) on Windows).
 Windows asks for admin rights, which are needed to edit the hosts file.
 
 **Build an .exe:** double-click `Build EXE.bat`. It installs PyInstaller and
-creates `Focus Blocker.exe` in the same folder.
+creates `Website Blocker.exe` in the same folder.
 
-The site list is stored in `%APPDATA%\FocusBlocker\sites.txt`.
+The site list is stored in `%APPDATA%\WebsiteBlocker\sites.txt`.
 
 ## Tips
 
