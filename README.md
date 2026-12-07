@@ -12,15 +12,19 @@ work again.
 - "Blocking for …" timer
 - **Edit sites** pop-up to change the blocked list
 - Closing the window doesn't change anything: blocking stays on until you switch it off
-- No dependencies beyond Python (uses tkinter)
+- Single portable .exe: no installation, no Python needed
 
-## Usage
+## Download
 
-**Run directly:** double-click `Website Blocker.pyw` (needs [Python](https://www.python.org/) on Windows).
-Windows asks for admin rights, which are needed to edit the hosts file.
+**[Download Website-Blocker.exe](../../releases/latest/download/Website-Blocker.exe)**
+and run it. Windows asks for admin rights, which are needed to edit the hosts file.
 
-**Build an .exe:** double-click `Build EXE.bat`. It installs PyInstaller and
-creates `Website Blocker.exe` in the same folder.
+The exe is built automatically by GitHub Actions
+([`.github/workflows/build.yml`](.github/workflows/build.yml)) every time the
+code on `main` changes, and published under
+[Releases](../../releases/latest).
+
+**Run from source instead:** double-click `Website Blocker.pyw` (needs [Python](https://www.python.org/)).
 
 The site list is stored in `%APPDATA%\WebsiteBlocker\sites.txt`.
 
