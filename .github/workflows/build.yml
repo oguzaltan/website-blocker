@@ -1,5 +1,6 @@
-# Builds Website-Blocker.exe on Windows and publishes it as the "latest" release.
-name: Build EXE
+# Builds Website Blocker for Windows (.exe) and macOS (.app) and publishes
+# both as the "latest" release.
+name: Build
 
 on:
   push:
@@ -10,33 +11,59 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Build
         shell: bash
         run: |
           pip install pyinstaller
           pyinstaller --noconfirm --onefile --windowed --uac-admin --name "Website Blocker" "Website Blocker.pyw"
           mv "dist/Website Blocker.exe" Website-Blocker.exe
-
       - uses: actions/upload-artifact@v4
         with:
-          name: Website-Blocker
+          name: windows
           path: Website-Blocker.exe
 
+  macos:
+    runs-on: macos-latest   # Apple Silicon (M1 and newer)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          pip install pyinstaller
+          pyinstaller --noconfirm --windowed --name "Website Blocker" \
+            --osx-bundle-identifier com.oguzaltan.websiteblocker "Website Blocker.pyw"
+          ditto -c -k --keepParent "dist/Website Blocker.app" Website-Blocker-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Website-Blocker-macOS.zip
+
+  release:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
       - name: Publish release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Website-Blocker.exe \
+          gh release create latest Website-Blocker.exe Website-Blocker-macOS.zip \
+            --target "$GITHUB_SHA" \
             --title "Website Blocker" \
-            --notes "Download **Website-Blocker.exe** and run it. No installation needed. Built from ${GITHUB_SHA::7}."
+            --notes "**Windows:** download **Website-Blocker.exe** and run it.
+          **macOS (Apple Silicon):** download **Website-Blocker-macOS.zip**, unzip it and move *Website Blocker* to Applications.
+
+          No installation needed. Built from ${GITHUB_SHA::7}."

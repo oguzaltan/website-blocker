@@ -1,14 +1,15 @@
 """
-Website Blocker - block distracting websites with one click (Windows).
+Website Blocker - block distracting websites with one click (Windows and macOS).
 
-Double-click this file to open it (Windows will ask for admin rights,
-which are needed to edit the hosts file).
+Changing the hosts file needs admin rights: on Windows the app asks for them
+when it starts; on macOS it asks for your password each time you flip the switch.
 
 - Click the switch (or press Space) to turn blocking on or off.
 - Closing the window does NOT change anything: if blocking is on, it stays on
   until you open the app again and switch it off.
 - Click "Edit sites" at the bottom to change the blocked sites. The list is
-  stored in %APPDATA%\\WebsiteBlocker\\sites.txt.
+  stored in %APPDATA%\\WebsiteBlocker\\sites.txt (Windows) or
+  ~/Library/Application Support/WebsiteBlocker/sites.txt (macOS).
 """
 
 # Starting list, used only the first time the app runs.
@@ -27,19 +28,25 @@ DEFAULT_SITES = [
 import ctypes
 import os
 import platform
+import shlex
 import subprocess
 import sys
+import tempfile
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox
 
 IS_WINDOWS = platform.system() == "Windows"
+IS_MAC = platform.system() == "Darwin"
 HOSTS = (r"C:\Windows\System32\drivers\etc\hosts" if IS_WINDOWS else "/etc/hosts")
 START_MARK = "# >>> website_blocker start >>>"
 END_MARK = "# <<< website_blocker end <<<"
 # Markers written by the older "Focus Blocker" version, still recognised and removed
 OLD_MARKS = [("# >>> focus_blocker start >>>", "# <<< focus_blocker end <<<")]
-APPDATA = os.environ.get("APPDATA", os.path.expanduser("~"))
+if IS_MAC:
+    APPDATA = os.path.expanduser("~/Library/Application Support")
+else:
+    APPDATA = os.environ.get("APPDATA", os.path.expanduser("~"))
 DATA_DIR = os.path.join(APPDATA, "WebsiteBlocker")
 SITES_FILE = os.path.join(DATA_DIR, "sites.txt")
 OLD_SITES_FILE = os.path.join(APPDATA, "FocusBlocker", "sites.txt")
@@ -50,7 +57,9 @@ TEXT = "#e8eaed"
 MUTED = "#8a8f98"
 ON = "#4ade80"
 OFF = "#3a3f4a"
-FONT = "Segoe UI"
+FONT = "Helvetica Neue" if IS_MAC else "Segoe UI"
+MONO = "Menlo" if IS_MAC else "Consolas"
+SIZE_UP = 3 if IS_MAC else 0   # macOS draws fonts smaller at the same point size
 
 
 # ---------------------------------------------------------------- admin rights
@@ -143,11 +152,39 @@ def write_block(sites, since=None) -> None:
                 lines += [f"127.0.0.1 {host}", f"::1 {host}"]
         lines.append(END_MARK)
         text = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
+    if IS_MAC and os.geteuid() != 0:
+        write_hosts_mac(text)
+        return
     with open(HOSTS, "w", encoding="utf-8") as f:
         f.write(text)
     if IS_WINDOWS:
         subprocess.run(["ipconfig", "/flushdns"], capture_output=True,
                        creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+class Cancelled(Exception):
+    """The user closed the macOS password prompt."""
+
+
+def write_hosts_mac(text: str) -> None:
+    """Replace /etc/hosts via the standard macOS admin password prompt."""
+    with tempfile.NamedTemporaryFile("w", suffix=".hosts", delete=False,
+                                     encoding="utf-8") as f:
+        f.write(text)
+        tmp = f.name
+    try:
+        shell = (f"cat {shlex.quote(tmp)} > {shlex.quote(HOSTS)}"
+                 " && dscacheutil -flushcache; killall -HUP mDNSResponder; true")
+        script = ('do shell script "' + shell.replace("\\", "\\\\").replace('"', '\\"')
+                  + '" with prompt "Website Blocker wants to update the hosts file."'
+                  + " with administrator privileges")
+        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        if result.returncode != 0:
+            if "-128" in result.stderr or "cancel" in result.stderr.lower():
+                raise Cancelled()
+            raise OSError(result.stderr.strip() or "osascript failed")
+    finally:
+        os.remove(tmp)
 
 
 # ------------------------------------------------------------------------- UI
@@ -207,20 +244,20 @@ class App(tk.Tk):
         self.geometry("320x360")
         self.resizable(False, False)
 
-        tk.Label(self, text="Website Blocker", font=(FONT, 20, "bold"), fg=TEXT, bg=BG
+        tk.Label(self, text="Website Blocker", font=(FONT, 20 + SIZE_UP, "bold"), fg=TEXT, bg=BG
                  ).pack(pady=(30, 0))
-        tk.Label(self, text="Block distractions with one click", font=(FONT, 10),
+        tk.Label(self, text="Block distractions with one click", font=(FONT, 10 + SIZE_UP),
                  fg=MUTED, bg=BG).pack()
 
         self.toggle = Toggle(self, self.on_toggle)
         self.toggle.pack(pady=(30, 14))
 
-        self.status = tk.Label(self, font=(FONT, 13, "bold"), bg=BG)
+        self.status = tk.Label(self, font=(FONT, 13 + SIZE_UP, "bold"), bg=BG)
         self.status.pack()
-        self.timer = tk.Label(self, font=(FONT, 10), fg=MUTED, bg=BG)
+        self.timer = tk.Label(self, font=(FONT, 10 + SIZE_UP), fg=MUTED, bg=BG)
         self.timer.pack(pady=(2, 0))
 
-        link = tk.Label(self, text="Edit sites", font=(FONT, 9, "underline"),
+        link = tk.Label(self, text="Edit sites", font=(FONT, 9 + SIZE_UP, "underline"),
                         fg=MUTED, bg=BG, cursor="hand2")
         link.pack(side="bottom", pady=14)
         link.bind("<Button-1>", lambda e: self.edit_sites())
@@ -256,6 +293,8 @@ class App(tk.Tk):
         try:
             write_block(sites, since)
             return True
+        except Cancelled:
+            pass   # user closed the password prompt: leave everything as it was
         except PermissionError:
             messagebox.showerror("Website Blocker",
                                  "No permission to change the hosts file.\n"
@@ -270,9 +309,9 @@ class App(tk.Tk):
         win.geometry("320x400")
         win.transient(self)
         win.grab_set()
-        tk.Label(win, text="One site per line", font=(FONT, 10), fg=MUTED, bg=BG
+        tk.Label(win, text="One site per line", font=(FONT, 10 + SIZE_UP), fg=MUTED, bg=BG
                  ).pack(pady=(14, 6))
-        box = tk.Text(win, font=("Consolas", 10), bg="#1e2128", fg=TEXT,
+        box = tk.Text(win, font=(MONO, 10 + SIZE_UP), bg="#1e2128", fg=TEXT,
                       insertbackground=TEXT, relief="flat", padx=8, pady=6, wrap="none")
         box.insert("1.0", "\n".join(load_sites()))
         buttons = tk.Frame(win, bg=BG)
@@ -290,12 +329,18 @@ class App(tk.Tk):
                     self.on_toggle()
             win.destroy()
 
-        style = dict(font=(FONT, 10, "bold"), relief="flat", bd=0, cursor="hand2",
-                     padx=16, pady=5, activeforeground=TEXT)
-        tk.Button(buttons, text="Save", command=save, bg=ON, fg="#10241a",
-                  activebackground="#6ee7a0", **style).pack(side="left", padx=6)
-        tk.Button(buttons, text="Cancel", command=win.destroy, bg=OFF, fg=TEXT,
-                  activebackground="#4a505c", **style).pack(side="left", padx=6)
+        if IS_MAC:   # macOS draws its own native buttons and ignores custom colours
+            tk.Button(buttons, text="Save", command=save, default="active",
+                      highlightbackground=BG).pack(side="left", padx=6)
+            tk.Button(buttons, text="Cancel", command=win.destroy,
+                      highlightbackground=BG).pack(side="left", padx=6)
+        else:
+            style = dict(font=(FONT, 10 + SIZE_UP, "bold"), relief="flat", bd=0, cursor="hand2",
+                         padx=16, pady=5, activeforeground=TEXT)
+            tk.Button(buttons, text="Save", command=save, bg=ON, fg="#10241a",
+                      activebackground="#6ee7a0", **style).pack(side="left", padx=6)
+            tk.Button(buttons, text="Cancel", command=win.destroy, bg=OFF, fg=TEXT,
+                      activebackground="#4a505c", **style).pack(side="left", padx=6)
 
     def on_toggle(self):
         turn_on = self.since is None
